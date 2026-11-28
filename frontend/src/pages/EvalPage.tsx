@@ -45,9 +45,9 @@ export default function EvalPage() {
 
   return (
     <div className="max-w-4xl">
-      <h1 className="mb-3 font-serif text-3xl sm:text-4xl">Which retrieval method works best on these docs?</h1>
+      <h1 className="mb-3 font-serif text-3xl sm:text-4xl">Which retrieval method works best?</h1>
       <p className="mb-2 max-w-3xl text-ink-2">
-        The same {summary.questions} hand-labelled questions go through every method. Each answerable question lists the
+        Measured on the Kubernetes sample collection: the same {summary.questions} hand-labelled questions go through every method. Each answerable question lists the
         documentation pages that answer it and the key facts a correct answer must contain; the rest are deliberately
         unanswerable from these docs. Every number below is computed from stored per-question results.
       </p>

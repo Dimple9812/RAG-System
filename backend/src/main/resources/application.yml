@@ -18,8 +18,8 @@ spring:
     create-schemas: true
   servlet:
     multipart:
-      max-file-size: ${RAG_MAX_UPLOAD:10MB}
-      max-request-size: ${RAG_MAX_UPLOAD:10MB}
+      max-file-size: ${RAG_MAX_UPLOAD:15MB}
+      max-request-size: ${RAG_MAX_UPLOAD_REQUEST:60MB}
   ai:
     openai:
       api-key: ${OPENAI_API_KEY:}

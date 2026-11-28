@@ -101,6 +101,7 @@ class RagIT {
     @Order(1)
     void ingestsIncrementally() throws Exception {
         jdbc.update("TRUNCATE documents, ingestion_runs, questions, eval_runs CASCADE");
+        jdbc.update("DELETE FROM collections WHERE NOT builtin");
         IngestionRepository.IngestionStats first = ingestion.ingestCorpus("TEST");
         assertThat(first.docsAdded).isEqualTo(3);
         assertThat(repo.countChunks()).isEqualTo(5);
@@ -196,17 +197,72 @@ class RagIT {
         mvc.perform(post("/api/v1/admin/ingest")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/admin/ingest").header("Authorization", "Bearer wrong")).andExpect(status().isUnauthorized());
         MockMultipartFile md = new MockMultipartFile("file", "notes.md", "text/markdown", "# Notes\n\nThe build server is named orion.".getBytes());
-        JsonNode up = body(mvc.perform(multipart("/api/v1/admin/documents").file(md).header("Authorization", "Bearer " + TOKEN))
-                .andExpect(status().isOk()).andReturn());
-        assertThat(up.path("added").asInt()).isEqualTo(1);
         MockMultipartFile exe = new MockMultipartFile("file", "x.exe", "application/octet-stream", new byte[] {1});
-        mvc.perform(multipart("/api/v1/admin/documents").file(exe).header("Authorization", "Bearer " + TOKEN))
-                .andExpect(status().isUnsupportedMediaType());
+        JsonNode up = body(mvc.perform(multipart("/api/v1/admin/documents").file(md).file(exe).header("Authorization", "Bearer " + TOKEN))
+                .andExpect(status().isOk()).andReturn());
+        // one bad file doesn't stop the others
+        assertThat(up.path("files").get(0).path("status").asText()).isEqualTo("added");
+        assertThat(up.path("files").get(1).path("code").asText()).isEqualTo("UNSUPPORTED_FILE");
         jdbc.update("DELETE FROM documents WHERE source LIKE 'upload:%'");
     }
 
     @Test
     @Order(8)
+    void collectionsAreSeparateKnowledgeBases() throws Exception {
+        mvc.perform(post("/api/v1/admin/collections").contentType("application/json").content("{\"name\":\"HR\"}"))
+                .andExpect(status().isUnauthorized());
+        JsonNode c = body(mvc.perform(post("/api/v1/admin/collections").header("Authorization", "Bearer " + TOKEN)
+                .contentType("application/json").content("{\"name\":\"HR Handbook\",\"description\":\"Policies\"}"))
+                .andExpect(status().isCreated()).andReturn());
+        assertThat(c.path("id").asText()).isEqualTo("hr-handbook");
+        mvc.perform(post("/api/v1/admin/collections").header("Authorization", "Bearer " + TOKEN)
+                .contentType("application/json").content("{\"name\":\"HR Handbook\"}")).andExpect(status().isConflict());
+
+        byte[] docx = com.ragsystem.ingest.ExtractorsTest.docx(com.ragsystem.ingest.ExtractorsTest.p("Heading1", "Leave")
+                + com.ragsystem.ingest.ExtractorsTest.p(null, "Employees receive 24 days of annual leave.")
+                + "<w:tbl>" + com.ragsystem.ingest.ExtractorsTest.row("Grade", "Days") + com.ragsystem.ingest.ExtractorsTest.row("Senior", "28") + "</w:tbl>");
+        MockMultipartFile f1 = new MockMultipartFile("file", "leave policy.docx", "application/octet-stream", docx);
+        MockMultipartFile f2 = new MockMultipartFile("file", "offices.csv", "text/csv", "city,manager\nPune,Asha\nDelhi,Ravi\n".getBytes());
+        JsonNode up = body(mvc.perform(multipart("/api/v1/admin/documents").file(f1).file(f2).param("collection", "hr-handbook")
+                .header("Authorization", "Bearer " + TOKEN)).andExpect(status().isOk()).andReturn());
+        assertThat(up.path("files").get(0).path("status").asText()).isEqualTo("added");
+        assertThat(up.path("files").get(1).path("status").asText()).isEqualTo("added");
+
+        // search stays inside the chosen collection, in every mode
+        for (String mode : new String[] {"keyword", "vector", "hybrid"}) {
+            JsonNode r = body(mvc.perform(ip(post("/api/v1/search"), "10.0.0.9").contentType("application/json")
+                    .content("{\"question\":\"who manages the Pune office\",\"mode\":\"" + mode + "\",\"collection\":\"hr-handbook\"}"))
+                    .andExpect(status().isOk()).andReturn());
+            assertThat(r.path("chunks").size()).as(mode).isPositive();
+            r.path("chunks").forEach(ch -> assertThat(ch.path("source").asText()).as(mode).startsWith("upload:hr-handbook/"));
+        }
+        JsonNode k8s = body(mvc.perform(ip(post("/api/v1/search"), "10.0.0.9").contentType("application/json")
+                .content("{\"question\":\"annual leave senior days\",\"mode\":\"vector\"}")).andExpect(status().isOk()).andReturn());
+        k8s.path("chunks").forEach(ch -> assertThat(ch.path("source").asText()).startsWith("k8s:"));
+
+        JsonNode a = body(mvc.perform(ip(post("/api/v1/ask"), "10.0.0.10").contentType("application/json")
+                .content("{\"question\":\"How many leave days do senior staff get?\",\"mode\":\"keyword\",\"collection\":\"hr-handbook\"}"))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(a.path("context").get(0).path("content").asText()).contains("Grade: Senior; Days: 28");
+        assertThat(jdbc.queryForObject("SELECT collection_id FROM questions ORDER BY id DESC LIMIT 1", String.class)).isEqualTo("hr-handbook");
+
+        JsonNode list = body(mvc.perform(get("/api/v1/collections/hr-handbook")).andExpect(status().isOk()).andReturn());
+        assertThat(list.path("documents")).hasSize(2);
+        assertThat(list.path("documents").get(0).path("fileType").asText()).isEqualTo("docx"); // listed by title
+        long docId = list.path("documents").get(1).path("id").asLong();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/admin/documents/" + docId)
+                .header("Authorization", "Bearer " + TOKEN)).andExpect(status().isNoContent());
+        mvc.perform(ip(post("/api/v1/ask"), "10.0.0.10").contentType("application/json")
+                .content("{\"question\":\"x\",\"collection\":\"nope\"}")).andExpect(status().isNotFound());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/admin/collections/kubernetes")
+                .header("Authorization", "Bearer " + TOKEN)).andExpect(status().isConflict());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/admin/collections/hr-handbook")
+                .header("Authorization", "Bearer " + TOKEN)).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM documents WHERE source LIKE 'upload:hr-handbook/%'", Integer.class)).isZero();
+    }
+
+    @Test
+    @Order(9)
     void evaluationRunsInTheBackgroundAndReports() throws Exception {
         mvc.perform(post("/api/v1/admin/eval").header("Authorization", "Bearer " + TOKEN).contentType("application/json")
                 .content("{\"mode\":\"hybrid\"}")).andExpect(status().isBadRequest());
@@ -230,7 +286,7 @@ class RagIT {
     }
 
     @Test
-    @Order(9)
+    @Order(10)
     void securityHeadersAndStatus() throws Exception {
         JsonNode s = body(mvc.perform(get("/api/v1/status")).andExpect(status().isOk())
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))

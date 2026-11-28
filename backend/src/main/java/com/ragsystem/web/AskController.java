@@ -3,6 +3,8 @@ package com.ragsystem.web;
 import com.ragsystem.answer.AnswerService;
 import com.ragsystem.answer.BudgetGuard;
 import com.ragsystem.answer.QuestionLog;
+import com.ragsystem.collection.Collection;
+import com.ragsystem.collection.CollectionService;
 import com.ragsystem.common.ApiException;
 import com.ragsystem.config.RagProperties;
 import com.ragsystem.ingest.IngestionRepository;
@@ -36,9 +38,11 @@ public class AskController {
     private final IngestionRepository index;
     private final IngestionService ingestion;
     private final RagProperties props;
+    private final CollectionService collections;
 
-    public AskController(AnswerService answers, Retriever retriever, BudgetGuard budget, RateLimiter limiter, QuestionLog log,
+    public AskController(CollectionService collections, AnswerService answers, Retriever retriever, BudgetGuard budget, RateLimiter limiter, QuestionLog log,
                          IngestionRepository index, IngestionService ingestion, RagProperties props) {
+        this.collections = collections;
         this.answers = answers;
         this.retriever = retriever;
         this.budget = budget;
@@ -49,15 +53,16 @@ public class AskController {
         this.props = props;
     }
 
-    public record AskRequest(@NotBlank String question, RetrievalMode mode) { }
+    public record AskRequest(@NotBlank String question, RetrievalMode mode, String collection) { }
 
     @PostMapping("/ask")
     public ResponseEntity<AnswerService.Answer> ask(@Valid @RequestBody AskRequest req, HttpServletRequest http) {
         String q = validQuestion(req.question());
         RetrievalMode mode = req.mode() == null ? RetrievalMode.HYBRID : req.mode();
+        Collection c = collections.require(req.collection());
         guard(http);
-        AnswerService.Answer a = answers.answer(q, mode);
-        log.record(q, mode, a, ClientIp.hash(http));
+        AnswerService.Answer a = answers.answer(c, q, mode);
+        log.record(c.id(), q, mode, a, ClientIp.hash(http));
         return ResponseEntity.ok(a);
     }
 
@@ -66,11 +71,13 @@ public class AskController {
     public Map<String, Object> search(@Valid @RequestBody AskRequest req, HttpServletRequest http) {
         String q = validQuestion(req.question());
         RetrievalMode mode = req.mode() == null ? RetrievalMode.HYBRID : req.mode();
+        Collection c = collections.require(req.collection());
         if (mode.usesEmbeddings()) {
             guard(http);
         }
-        Retriever.Retrieval r = retriever.retrieve(q, mode, 10);
+        Retriever.Retrieval r = retriever.retrieve(c.id(), q, mode, 10);
         Map<String, Object> out = new LinkedHashMap<>();
+        out.put("collection", c.id());
         out.put("mode", mode);
         out.put("chunks", r.chunks());
         out.put("costUsd", r.costUsd());
@@ -81,6 +88,7 @@ public class AskController {
     @GetMapping("/status")
     public Map<String, Object> status() {
         Map<String, Object> out = new LinkedHashMap<>();
+        out.put("collections", collections.all());
         out.put("documents", index.countDocuments());
         out.put("chunks", index.countChunks());
         out.put("ingesting", ingestion.running());

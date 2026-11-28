@@ -1,6 +1,7 @@
 package com.ragsystem.answer;
 
 import com.ragsystem.ai.ModelGateway;
+import com.ragsystem.collection.Collection;
 import com.ragsystem.config.RagProperties;
 import com.ragsystem.retrieval.RetrievalMode;
 import com.ragsystem.retrieval.RetrievedChunk;
@@ -33,13 +34,13 @@ public class AnswerService {
                          List<RetrievedChunk> context, BigDecimal costUsd, Map<String, Long> stageMs,
                          int inputTokens, int outputTokens, String finishReason) { }
 
-    public Answer answer(String question, RetrievalMode mode) {
+    public Answer answer(Collection collection, String question, RetrievalMode mode) {
         long start = System.nanoTime();
-        return answerFrom(question, retriever.retrieve(question, mode, props.retrieval().contextChunks()), start);
+        return answerFrom(collection, question, retriever.retrieve(collection.id(), question, mode, props.retrieval().contextChunks()), start);
     }
 
     /** Answer from an existing retrieval (its first context-chunks results), e.g. one the evaluator already scored. */
-    public Answer answerFrom(String question, Retriever.Retrieval r, long startNanos) {
+    public Answer answerFrom(Collection collection, String question, Retriever.Retrieval r, long startNanos) {
         long start = startNanos;
         Map<String, Long> ms = new LinkedHashMap<>(r.stageMs());
         int k = Math.min(props.retrieval().contextChunks(), r.chunks().size());
@@ -51,7 +52,7 @@ public class AnswerService {
             return new Answer(AnswerPrompt.ABSTAIN, true, List.of(), List.of(), context, cost, ms, 0, 0, "no_context");
         }
         long t = System.nanoTime();
-        ModelGateway.Completion c = models.chat(AnswerPrompt.SYSTEM, AnswerPrompt.user(question, context), 700);
+        ModelGateway.Completion c = models.chat(AnswerPrompt.system(collection.name()), AnswerPrompt.user(question, context), 700);
         ms.put("generate", (System.nanoTime() - t) / 1_000_000);
         cost = cost.add(c.costUsd());
 

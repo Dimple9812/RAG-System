@@ -20,13 +20,13 @@ public class QuestionLog {
         this.json = json;
     }
 
-    public void record(String question, RetrievalMode mode, AnswerService.Answer a, String clientHash) {
+    public void record(String collectionId, String question, RetrievalMode mode, AnswerService.Answer a, String clientHash) {
         List<Map<String, Object>> retrieved = a.context().stream()
                 .map(c -> Map.<String, Object>of("chunkId", c.chunkId(), "source", c.source(), "score", c.score())).toList();
         jdbc.update("""
-                INSERT INTO questions (question, mode, abstained, answer, citations, retrieved, cost_usd, latency_ms, client_hash)
-                VALUES (?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?)""",
-                question, mode.name(), a.abstained(), a.answer(), write(a.citations()), write(retrieved), a.costUsd(),
+                INSERT INTO questions (collection_id, question, mode, abstained, answer, citations, retrieved, cost_usd, latency_ms, client_hash)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?)""",
+                collectionId, question, mode.name(), a.abstained(), a.answer(), write(a.citations()), write(retrieved), a.costUsd(),
                 a.stageMs().getOrDefault("total", 0L).intValue(), clientHash);
     }
 

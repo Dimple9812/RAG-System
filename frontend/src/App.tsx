@@ -33,7 +33,7 @@ export default function App() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-2 px-5 py-3">
           <NavLink to="/" className="flex items-center gap-2 text-ink no-underline">
             <img src="/favicon.svg" alt="" width={26} height={26} />
-            <span className="font-semibold tracking-tight">Kubernetes docs, answered with sources</span>
+            <span className="font-semibold tracking-tight">Docs, answered with sources</span>
           </NavLink>
           <nav aria-label="Main" className="flex gap-1">
             {links.map((l) => (
@@ -55,7 +55,7 @@ export default function App() {
         </Routes>
       </main>
       <footer className="border-t border-rule py-6 text-center text-xs text-ink-2">
-        Answers come only from the Kubernetes documentation (CC BY 4.0, The Kubernetes Authors). Source on{' '}
+        Answers come only from the selected collection. Sample collection: Kubernetes documentation (CC BY 4.0, The Kubernetes Authors). Source on{' '}
         <a className="underline" href="https://github.com/Dimple9812/RAG-System">GitHub</a>.
       </footer>
     </div>
@@ -66,7 +66,7 @@ function IndexBadge({ status }: { status: Status | null }) {
   if (!status) return <span className="ml-auto text-xs text-ink-2">Connecting…</span>
   return (
     <span className="ml-auto text-xs text-ink-2" aria-live="polite">
-      {status.ingesting ? 'Indexing documents…' : `${status.documents} pages · ${status.chunks.toLocaleString()} passages indexed`}
+      {status.ingesting ? 'Indexing documents…' : `${status.collections.length} ${status.collections.length === 1 ? 'collection' : 'collections'} · ${status.chunks.toLocaleString()} passages indexed`}
     </span>
   )
 }

@@ -36,7 +36,31 @@ export type Answer = {
   outputTokens: number
 }
 
+export type Collection = {
+  id: string
+  name: string
+  description?: string
+  builtin: boolean
+  createdAt: string
+  documents: number
+  chunks: number
+}
+
+export type DocumentRow = {
+  id: number
+  source: string
+  title: string
+  url?: string
+  fileType?: string
+  sizeBytes?: number
+  chunkCount: number
+  ingestedAt: string
+}
+
+export type UploadResult = { file: string; status: 'added' | 'updated' | 'unchanged' | 'failed'; chunksEmbedded?: number; costUsd?: number; error?: string }
+
 export type Status = {
+  collections: Collection[]
   documents: number
   chunks: number
   ingesting: boolean
@@ -126,7 +150,15 @@ function safeJson(t: string) {
 
 export const api = {
   status: () => call<Status>('/api/v1/status'),
-  ask: (question: string, mode: Mode) => call<Answer>('/api/v1/ask', { method: 'POST', body: JSON.stringify({ question, mode }) }),
+  ask: (question: string, mode: Mode, collection: string) =>
+    call<Answer>('/api/v1/ask', { method: 'POST', body: JSON.stringify({ question, mode, collection }) }),
+  collections: () => call<Collection[]>('/api/v1/collections'),
+  collection: (id: string) => call<{ collection: Collection; documents: DocumentRow[] }>(`/api/v1/collections/${encodeURIComponent(id)}`),
+  createCollection: (token: string, name: string, description: string) =>
+    call<Collection>('/api/v1/admin/collections', { method: 'POST', body: JSON.stringify({ name, description }) }, token),
+  deleteCollection: (token: string, id: string) =>
+    call<void>(`/api/v1/admin/collections/${encodeURIComponent(id)}`, { method: 'DELETE' }, token),
+  deleteDocument: (token: string, id: number) => call<void>(`/api/v1/admin/documents/${id}`, { method: 'DELETE' }, token),
   summary: () => call<Summary>('/api/v1/eval/summary'),
   runs: () => call<EvalRun[]>('/api/v1/eval/runs'),
   run: (id: number) => call<{ run: EvalRun; metrics?: Record<string, Metric>; completed: number; results: EvalResult[] }>(`/api/v1/eval/runs/${id}`),
@@ -134,11 +166,11 @@ export const api = {
   ingest: (token: string) => call<{ status: string }>('/api/v1/admin/ingest', { method: 'POST' }, token),
   startEval: (token: string, body: { mode: Mode; answers: boolean; judge: boolean; maxCostUsd: number; limit?: number }) =>
     call<{ runId: number }>('/api/v1/admin/eval', { method: 'POST', body: JSON.stringify(body) }, token),
-  upload: (token: string, file: File) => {
+  upload: (token: string, files: File[], collection: string) => {
     const fd = new FormData()
-    fd.append('file', file)
-    return call<{ source: string; added: number; updated: number; unchanged: number; chunksEmbedded: number; costUsd: number }>(
-      '/api/v1/admin/documents', { method: 'POST', body: fd }, token)
+    files.forEach((f) => fd.append('file', f))
+    fd.append('collection', collection)
+    return call<{ collection: string; files: UploadResult[] }>('/api/v1/admin/documents', { method: 'POST', body: fd }, token)
   },
 }
 
@@ -146,6 +178,8 @@ export const api = {
 export function isMockRun(config: Record<string, unknown>): boolean {
   return [config.chatModel, config.embeddingModel].some((m) => typeof m === 'string' && m.startsWith('mock'))
 }
+
+export const ACCEPT = '.pdf,.docx,.html,.htm,.md,.markdown,.txt,.csv,.tsv'
 
 export const usd = (x: number) => (x < 0.01 ? `$${x.toFixed(5)}` : `$${x.toFixed(3)}`)
 export const pct = (x: number | null | undefined) => (x == null ? '–' : `${(100 * x).toFixed(1)}%`)

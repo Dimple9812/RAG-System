@@ -63,9 +63,24 @@ public class IngestionService {
         });
     }
 
+    /** Upload limits: they keep one large file from filling the shared free-tier database. */
+    static final int MAX_CHUNKS_PER_DOCUMENT = 3_000;
+    static final int MAX_CHUNKS_PER_COLLECTION = 15_000;
+
     /** Index (or re-index) one uploaded document. */
     public IngestionStats ingestOne(SourceDocument doc) {
-        return locked("UPLOAD", stats -> indexOne(doc, repo.document(doc.source()).orElse(null), stats));
+        int chunks = chunker.split(doc.title(), doc.markdown()).size();
+        if (chunks > MAX_CHUNKS_PER_DOCUMENT) {
+            throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "DOCUMENT_TOO_LARGE",
+                    "This document makes " + chunks + " passages; the limit is " + MAX_CHUNKS_PER_DOCUMENT + ". Split it into smaller files.");
+        }
+        IngestionRepository.DocRow existing = repo.document(doc.source()).orElse(null);
+        long already = repo.collectionChunks(doc.collectionId());
+        if (already + chunks > MAX_CHUNKS_PER_COLLECTION) {
+            throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "COLLECTION_FULL",
+                    "The collection would exceed " + MAX_CHUNKS_PER_COLLECTION + " passages. Delete documents or use another collection.");
+        }
+        return locked("UPLOAD", stats -> indexOne(doc, existing, stats));
     }
 
     private IngestionStats locked(String trigger, java.util.function.Consumer<IngestionStats> work) {

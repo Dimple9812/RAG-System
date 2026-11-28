@@ -28,7 +28,7 @@ public class Retriever {
     public record Retrieval(List<RetrievedChunk> chunks, BigDecimal costUsd, Map<String, Long> stageMs, boolean rerankParsed) { }
 
     /** @param limit how many chunks to return, in final order */
-    public Retrieval retrieve(String query, RetrievalMode mode, int limit) {
+    public Retrieval retrieve(String collectionId, String query, RetrievalMode mode, int limit) {
         Map<String, Long> ms = new LinkedHashMap<>();
         BigDecimal cost = BigDecimal.ZERO;
         int pool = mode == RetrievalMode.HYBRID_RERANK ? Math.max(limit, cfg.rerankCandidates()) : limit;
@@ -38,7 +38,7 @@ public class Retriever {
         List<RetrievedChunk> vec = List.of();
         if (mode != RetrievalMode.VECTOR) {
             long t = System.nanoTime();
-            kw = search.keyword(query, mode == RetrievalMode.KEYWORD ? limit : candidates);
+            kw = search.keyword(collectionId, query, mode == RetrievalMode.KEYWORD ? limit : candidates);
             ms.put("keyword", elapsed(t));
         }
         if (mode.usesEmbeddings()) {
@@ -47,7 +47,7 @@ public class Retriever {
             ms.put("embed", elapsed(t));
             cost = cost.add(e.costUsd());
             t = System.nanoTime();
-            vec = search.vector(e.vectors().getFirst(), mode == RetrievalMode.VECTOR ? limit : candidates, cfg.hnswEfSearch());
+            vec = search.vector(collectionId, e.vectors().getFirst(), mode == RetrievalMode.VECTOR ? limit : candidates, cfg.hnswEfSearch());
             ms.put("vector", elapsed(t));
         }
 

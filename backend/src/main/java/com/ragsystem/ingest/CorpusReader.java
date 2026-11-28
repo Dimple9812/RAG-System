@@ -41,7 +41,8 @@ public class CorpusReader {
                 String raw = Files.readString(f, StandardCharsets.UTF_8);
                 MarkdownCleaner.Cleaned c = MarkdownCleaner.clean(raw, titleFromPath(rel));
                 if (!c.body().isBlank()) {
-                    out.add(new SourceDocument(PREFIX + rel, c.title(), url(rel), c.body()));
+                    out.add(new SourceDocument(com.ragsystem.collection.CollectionService.KUBERNETES, PREFIX + rel, c.title(), url(rel),
+                            c.body(), "md", Files.size(f)));
                 }
             }
         } catch (IOException e) {

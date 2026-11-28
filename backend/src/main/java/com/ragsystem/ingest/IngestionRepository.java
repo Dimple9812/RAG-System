@@ -50,11 +50,11 @@ public class IngestionRepository {
 
     public long upsertDocument(SourceDocument d, String hash, int chunkCount) {
         return jdbc.queryForObject("""
-                INSERT INTO documents (source, title, url, content_hash, chunk_count, ingested_at)
-                VALUES (?, ?, ?, ?, ?, now())
-                ON CONFLICT (source) DO UPDATE SET title = EXCLUDED.title, url = EXCLUDED.url,
-                    content_hash = EXCLUDED.content_hash, chunk_count = EXCLUDED.chunk_count, ingested_at = now()
-                RETURNING id""", Long.class, d.source(), d.title(), d.url(), hash, chunkCount);
+                INSERT INTO documents (collection_id, source, title, url, content_hash, chunk_count, file_type, size_bytes, ingested_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, now())
+                ON CONFLICT (source) DO UPDATE SET title = EXCLUDED.title, url = EXCLUDED.url, content_hash = EXCLUDED.content_hash,
+                    chunk_count = EXCLUDED.chunk_count, file_type = EXCLUDED.file_type, size_bytes = EXCLUDED.size_bytes, ingested_at = now()
+                RETURNING id""", Long.class, d.collectionId(), d.source(), d.title(), d.url(), hash, chunkCount, d.fileType(), d.sizeBytes());
     }
 
     public record NewChunk(int ordinal, String headingPath, String content, String embedHash, String vectorLiteral) {
@@ -81,6 +81,10 @@ public class IngestionRepository {
             return 0;
         }
         return jdbc.update("DELETE FROM documents WHERE id = ANY (?)", (Object) ids.toArray(Long[]::new));
+    }
+
+    public long collectionChunks(String collectionId) {
+        return jdbc.queryForObject("SELECT coalesce(sum(chunk_count), 0) FROM documents WHERE collection_id = ?", Long.class, collectionId);
     }
 
     public long countChunks() {

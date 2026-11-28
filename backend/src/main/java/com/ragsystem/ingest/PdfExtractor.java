@@ -117,17 +117,11 @@ public final class PdfExtractor {
                 j++;
             }
             if (n >= 2 && j - i >= 2) {
-                List<String> header = cells(lines.get(i));
-                out.append("\nTable (").append(String.join(", ", header)).append("):\n");
-                for (int k = i + 1; k < j; k++) {
-                    List<String> row = cells(lines.get(k));
-                    List<String> pairs = new ArrayList<>();
-                    for (int c = 0; c < n; c++) {
-                        pairs.add(header.get(c) + ": " + row.get(c));
-                    }
-                    out.append("- ").append(String.join("; ", pairs)).append('\n');
+                List<List<String>> rows = new ArrayList<>();
+                for (int k = i; k < j; k++) {
+                    rows.add(cells(lines.get(k)));
                 }
-                out.append('\n');
+                out.append(TableRows.render(rows));
                 i = j;
             } else {
                 out.append(lines.get(i).replace(CELL, "  ")).append('\n');

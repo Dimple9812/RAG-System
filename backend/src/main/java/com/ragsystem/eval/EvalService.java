@@ -2,6 +2,8 @@ package com.ragsystem.eval;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ragsystem.answer.AnswerService;
+import com.ragsystem.collection.Collection;
+import com.ragsystem.collection.CollectionService;
 import com.ragsystem.common.ApiException;
 import com.ragsystem.config.RagProperties;
 import com.ragsystem.retrieval.RetrievalMode;
@@ -47,9 +49,13 @@ public class EvalService {
     private final RagProperties props;
     private final ObjectMapper json;
     private final AtomicBoolean running = new AtomicBoolean();
+    private final CollectionService collections;
+    /** The labelled question set is about the bundled Kubernetes docs, so evaluation always runs on that collection. */
+    private Collection collection;
 
     public EvalService(Retriever retriever, AnswerService answers, FaithfulnessJudge judge, EvalRepository repo,
-                       RagProperties props, ObjectMapper json) {
+                       RagProperties props, ObjectMapper json, CollectionService collections) {
+        this.collections = collections;
         this.retriever = retriever;
         this.answers = answers;
         this.judge = judge;
@@ -86,6 +92,7 @@ public class EvalService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "JUDGE_NEEDS_ANSWERS", "The faithfulness judge needs answers=true");
         }
         QuestionSet set = questions();
+        collection = collections.require(CollectionService.KUBERNETES);
         if (!running.compareAndSet(false, true)) {
             throw new ApiException(HttpStatus.CONFLICT, "EVAL_RUNNING", "An evaluation run is already in progress");
         }
@@ -109,6 +116,8 @@ public class EvalService {
 
     private Map<String, Object> config(Options o) {
         Map<String, Object> c = new LinkedHashMap<>();
+        c.put("collection", CollectionService.KUBERNETES);
+        c.put("promptVersion", com.ragsystem.answer.AnswerPrompt.VERSION);
         c.put("chatModel", props.models().chat());
         c.put("embeddingModel", props.models().embedding());
         c.put("judgeModel", o.judge() ? props.models().judge() : null);
@@ -166,7 +175,7 @@ public class EvalService {
 
     EvalResult evaluate(QuestionSet.Question q, Options o) {
         long start = System.nanoTime();
-        Retriever.Retrieval r = retriever.retrieve(q.question(), o.mode(), RETRIEVE_K);
+        Retriever.Retrieval r = retriever.retrieve(collection.id(), q.question(), o.mode(), RETRIEVE_K);
         Set<String> gold = new HashSet<>(q.goldSources());
         List<EvalResult.Hit> hits = new ArrayList<>();
         Integer firstGold = null;
@@ -183,7 +192,7 @@ public class EvalService {
             return new EvalResult(q.id(), q.answerable(), hits, firstGold, null, null, null, null, null, null, null, null,
                     cost, ms(start));
         }
-        AnswerService.Answer a = answers.answerFrom(q.question(), r, start);
+        AnswerService.Answer a = answers.answerFrom(collection, q.question(), r, start);
         cost = a.costUsd(); // includes the retrieval cost already
         Boolean passed = null;
         String detail;

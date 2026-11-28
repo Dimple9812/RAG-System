@@ -1,23 +1,32 @@
-# RAG over the Kubernetes docs, with an evaluation harness
+# Ask your documents: RAG with cited answers and an evaluation harness
 
-Ask a question about Kubernetes and get an answer written only from the official documentation, with every
-claim cited to the passage it came from, or an explicit "I don't know" when the docs don't cover it.
-Behind it is a labelled question set and a harness that measures four retrieval methods against each other.
+Upload documents (PDF, Word, HTML, Markdown, text, CSV) into a collection, then ask questions about them. Every
+answer is written only from that collection's passages, every claim is cited to the passage it came from, and
+when the documents don't cover a question the answer says so instead of guessing.
+
+The Kubernetes documentation ships as a built-in sample collection, with a hand-labelled question set and a
+harness that measures four retrieval methods against each other.
 
 **Stack:** Java 21 · Spring Boot 3.5 · Spring AI (OpenAI) · Postgres 16 + pgvector · React 19 + Vite + Tailwind.
 
 ## What it does
 
-- **Ingestion.** 242 Markdown pages of the Kubernetes docs (concepts, Pod configuration tasks, basics tutorials).
+- **Collections.** The admin creates named collections and uploads files into them. Anyone can pick a
+  collection and ask; retrieval (keyword and vector) is filtered to that collection only. On pgvector ≥ 0.8
+  filtered vector search keeps using the HNSW index through iterative scans; on older versions it falls back to
+  an exact scan, so a small collection inside a large table never loses results.
+- **Any document, tables included.** PDF (from glyph positions), Word .docx (parsed from its XML, with heading
+  styles kept as headings), HTML (page chrome dropped), Markdown, text, CSV/TSV. Every table, in every format,
+  becomes one line per row with its column names attached (`Plan: Team; Price per month: $29`), so a row still
+  answers a question after chunking. Up to 15 MB per file, 20 files per upload; one bad file doesn't stop the
+  rest, and re-uploading a file with the same name replaces it.
+- **Built-in sample.** 242 Markdown pages of the Kubernetes docs (concepts, Pod configuration tasks, basics tutorials).
   Hugo shortcodes are resolved (glossary terms become their text, notes keep their content, code-sample
   includes are dropped), and pages are split at headings and then into ~350-token passages with overlap.
   Each passage keeps its heading path (`Pod Lifecycle > Container restarts`), which is embedded with it.
 - **Incremental indexing.** A page whose cleaned text hash is unchanged is skipped; a changed page reuses the
   stored embedding of every passage whose text didn't change; pages removed from disk are deleted. Re-indexing
   the unchanged corpus makes zero embedding calls.
-- **PDF uploads with tables.** Text comes from glyph positions; wide gaps mark cells, and a run of rows with
-  the same cell count becomes `Header: value; Header: value` lines, so every row keeps its column names after
-  chunking.
 - **Four retrieval modes.**
   - `keyword`: Postgres full-text search. Terms are OR-ed and ranked by `ts_rank_cd`; headings are weighted above body text.
   - `vector`: cosine similarity through an HNSW index.
@@ -76,12 +85,15 @@ Known limits:
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
-| `POST /api/v1/ask` `{question, mode}` | public, rate-limited | Answer with citations, passages, per-stage latency, cost |
+| `POST /api/v1/ask` `{question, mode, collection}` | public, rate-limited | Answer with citations, passages, per-stage latency, cost |
+| `GET /api/v1/collections`, `/collections/{id}` | public | Collections and their documents |
 | `POST /api/v1/search` | public | Retrieval only (keyword mode costs nothing) |
 | `GET /api/v1/status` | public | Index size, models, today's budget use |
 | `GET /api/v1/eval/summary`, `/eval/runs`, `/eval/runs/{id}`, `/eval/compare`, `/eval/report` | public | Results |
 | `POST /api/v1/admin/ingest` | admin | Re-index (incremental) |
-| `POST /api/v1/admin/documents` (multipart `file`) | admin | Add a .md / .txt / .pdf |
+| `POST /api/v1/admin/collections` `{name, description}`, `DELETE /admin/collections/{id}` | admin | Manage collections |
+| `POST /api/v1/admin/documents` (multipart `file`…, `collection`) | admin | Add files (.pdf .docx .html .md .txt .csv .tsv) |
+| `DELETE /api/v1/admin/documents/{id}` | admin | Remove a document |
 | `POST /api/v1/admin/eval` `{mode, answers, judge, maxCostUsd, limit?}` | admin | Start a run |
 
 Errors are RFC 7807 problem details with a stable `code`; `429` responses carry `Retry-After`.
@@ -105,7 +117,8 @@ OPENAI_BASE_URL=http://127.0.0.1:9998 OPENAI_API_KEY=mock RAG_CHAT_MODEL=mock-mi
 ```
 
 Tests:
-- `cd backend && mvn verify`: 28 unit tests, plus 9 integration tests against a real Postgres with pgvector.
+- `cd backend && mvn verify`: 36 unit tests, plus 10 integration tests against a real Postgres with pgvector
+  (tested on pgvector 0.6 and 0.8).
   Set `DB_HOST`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`.
 - `cd frontend && npm test`
 
@@ -118,5 +131,7 @@ corpus/    Kubernetes docs snapshot (CC BY 4.0) + attribution
 eval/      Labelled question set
 scripts/   Question-set checker, mock OpenAI server
 ```
+
+Scanned PDFs need OCR first; images inside documents aren't read.
 
 The Kubernetes documentation is © The Kubernetes Authors, CC BY 4.0. See `NOTICE` and `corpus/ATTRIBUTION.md`.
