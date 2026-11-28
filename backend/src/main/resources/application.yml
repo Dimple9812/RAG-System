@@ -1,0 +1,91 @@
+spring:
+  application:
+    name: rag-system
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    # The rag schema first, then public (where the pgvector extension lives)
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:rag}?currentSchema=${DB_SCHEMA:rag},public
+    username: ${DB_USER:rag}
+    password: ${DB_PASSWORD:rag}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:5}
+      connection-timeout: 10000
+  flyway:
+    schemas: ${DB_SCHEMA:rag}
+    default-schema: ${DB_SCHEMA:rag}
+    create-schemas: true
+  servlet:
+    multipart:
+      max-file-size: ${RAG_MAX_UPLOAD:10MB}
+      max-request-size: ${RAG_MAX_UPLOAD:10MB}
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+    retry:
+      max-attempts: 3
+      backoff:
+        initial-interval: 1s
+        multiplier: 2
+        max-interval: 8s
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:none}
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/css,application/javascript,text/markdown
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+rag:
+  admin-token: ${RAG_ADMIN_TOKEN:}               # blank = admin endpoints disabled; else >= 32 chars
+  corpus-dir: ${RAG_CORPUS_DIR:../corpus/kubernetes}
+  corpus-base-url: https://kubernetes.io/docs/
+  eval-questions: ${RAG_EVAL_QUESTIONS:../eval/questions.json}
+  eval-concurrency: ${RAG_EVAL_CONCURRENCY:3}
+  ingest-on-startup: ${RAG_INGEST_ON_STARTUP:false}   # ingest the corpus once when the database is empty
+  models:
+    # Model names and prices are configuration, never code: set them from your provider's pricing page
+    chat: ${RAG_CHAT_MODEL:gpt-5.4-mini}
+    chat-input-price-per-1m: ${RAG_CHAT_INPUT_PRICE_PER_1M:0}
+    chat-output-price-per-1m: ${RAG_CHAT_OUTPUT_PRICE_PER_1M:0}
+    chat-max-output-tokens: ${RAG_CHAT_MAX_OUTPUT_TOKENS:4096}
+    judge: ${RAG_JUDGE_MODEL:gpt-5.4}
+    judge-input-price-per-1m: ${RAG_JUDGE_INPUT_PRICE_PER_1M:0}
+    judge-output-price-per-1m: ${RAG_JUDGE_OUTPUT_PRICE_PER_1M:0}
+    embedding: ${RAG_EMBEDDING_MODEL:text-embedding-3-small}
+    embedding-price-per-1m: ${RAG_EMBEDDING_PRICE_PER_1M:0}
+    embedding-dimensions: 1536
+  chunking:
+    target-chars: 1400      # ~350 tokens
+    max-chars: 2000
+    overlap-chars: 200
+  retrieval:
+    candidates: 30          # per retriever, before fusion
+    context-chunks: 6       # passed to the model
+    rerank-candidates: 20
+    rrf-k: 60
+    hnsw-ef-search: 80
+  limits:
+    asks-per-minute: ${RAG_ASKS_PER_MINUTE:6}        # per client IP
+    asks-per-day: ${RAG_ASKS_PER_DAY:60}             # per client IP
+    daily-budget-usd: ${RAG_DAILY_BUDGET_USD:1.00}   # all public questions together
+    max-question-chars: 500
+
+logging:
+  level:
+    # Spring AI's retry logs provider error bodies at WARN, which can echo the API key
+    org.springframework.ai.retry: ERROR

@@ -1,0 +1,52 @@
+@import 'tailwindcss';
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/source-serif-4/400.css';
+@import '@fontsource/source-serif-4/400-italic.css';
+@import '@fontsource/source-serif-4/600.css';
+
+@theme {
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-serif: 'Source Serif 4', Georgia, serif;
+  --color-paper: #f3f5f8;
+  --color-sheet: #ffffff;
+  --color-ink: #14213d;
+  --color-ink-2: #4a5874;
+  --color-rule: #cfd6e1;
+  --color-kube: #326ce5;
+  --color-kube-deep: #2350b0;
+  --color-mark: #f6e3b4;
+  --color-alert: #a33a2c;
+  /* retrieval modes: validated categorical set (light surface) */
+  --color-m-keyword: #b7791f;
+  --color-m-vector: #7a4fd6;
+  --color-m-hybrid: #1f8a70;
+  --color-m-rerank: #326ce5;
+}
+
+:root {
+  color-scheme: light;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-kube);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+
+/* citation markers inside answers */
+.cite {
+  font-family: var(--font-sans);
+  font-size: 0.68em;
+  vertical-align: super;
+  line-height: 0;
+  margin-left: 1px;
+}

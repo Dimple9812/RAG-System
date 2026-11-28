@@ -1,0 +1,28 @@
+# Render blueprint. Shares an existing Postgres (with pgvector) and keeps its tables in the "rag" schema.
+# Secrets (DB_PASSWORD, OPENAI_API_KEY) are set in the dashboard, never here.
+services:
+  - type: web
+    name: rag-system
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /actuator/health
+    envVars:
+      - {key: DB_HOST, sync: false}
+      - {key: DB_NAME, sync: false}
+      - {key: DB_USER, sync: false}
+      - {key: DB_PASSWORD, sync: false}
+      - {key: OPENAI_API_KEY, sync: false}
+      - {key: RAG_ADMIN_TOKEN, generateValue: true}
+      - {key: DB_POOL_SIZE, value: "4"}
+      - {key: RAG_INGEST_ON_STARTUP, value: "true"}
+      - {key: SERVER_FORWARD_HEADERS_STRATEGY, value: native}
+      - {key: RAG_CHAT_MODEL, value: gpt-5.4-mini}
+      - {key: RAG_CHAT_INPUT_PRICE_PER_1M, value: "0.75"}
+      - {key: RAG_CHAT_OUTPUT_PRICE_PER_1M, value: "4.50"}
+      - {key: RAG_JUDGE_MODEL, value: gpt-5.4}
+      - {key: RAG_JUDGE_INPUT_PRICE_PER_1M, value: "2.50"}
+      - {key: RAG_JUDGE_OUTPUT_PRICE_PER_1M, value: "15.00"}
+      - {key: RAG_EMBEDDING_MODEL, value: text-embedding-3-small}
+      - {key: RAG_EMBEDDING_PRICE_PER_1M, value: "0.02"}
+      - {key: RAG_DAILY_BUDGET_USD, value: "1.00"}
